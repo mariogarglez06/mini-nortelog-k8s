@@ -1,0 +1,13 @@
+# Credenciales
+.env
+.env.*
+!.env.example
+
+# Kubernetes credentials
+*kubeconfig*
+.kube/
+
+# Archivos temporales
+*.tmp
+*.swp
+*~
