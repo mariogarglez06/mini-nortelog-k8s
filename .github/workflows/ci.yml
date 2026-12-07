@@ -1,0 +1,23 @@
+name: NorteLog CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  prueba:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Mostrar mensaje
+        run: echo "Hola NorteLog"
+
+      - name: Comprobar sistema operativo
+        run: cat /etc/os-release
+
+      - name: Comprobar Docker
+        run: docker --version
+
+      - name: Comprobar memoria
+        run: free -h
