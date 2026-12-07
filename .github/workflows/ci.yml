@@ -6,18 +6,45 @@ permissions:
   contents: read
 
 jobs:
-  prueba:
+  validar-cluster:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
 
     steps:
-      - name: Mostrar mensaje
-        run: echo "Hola NorteLog"
+      - name: Descargar repositorio
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
-      - name: Comprobar sistema operativo
-        run: cat /etc/os-release
+      - name: Instalar k3d
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.9.0/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 755 /tmp/k3d /usr/local/bin/k3d
 
-      - name: Comprobar Docker
-        run: docker --version
+      - name: Instalar kubectl
+        run: |
+          curl -fsSL https://dl.k8s.io/release/v1.35.11/bin/linux/amd64/kubectl -o /tmp/kubectl
+          sudo install -m 755 /tmp/kubectl /usr/local/bin/kubectl
 
-      - name: Comprobar memoria
-        run: free -h
+      - name: Crear cluster
+        run: k3d cluster create --config k3d/cluster.yaml
+
+      - name: Comprobar nodos
+        run: |
+          kubectl wait --for=condition=Ready nodes --all --timeout=180s
+          kubectl get nodes -o wide
+
+      - name: Crear namespace
+        run: kubectl apply -f k8s/namespace.yaml
+
+      - name: Comprobar namespace
+        run: kubectl get namespace mini-nortelog
+
+      - name: Comprobar Traefik
+        run: |
+          kubectl wait --for=create deployment/traefik -n kube-system --timeout=180s
+          kubectl rollout status deployment/traefik -n kube-system --timeout=180s
+
+      - name: Eliminar cluster
+        if: always()
+        run: k3d cluster delete mini-nortelog
