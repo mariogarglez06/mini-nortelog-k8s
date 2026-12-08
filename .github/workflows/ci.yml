@@ -58,14 +58,23 @@ jobs:
 
       - name: Comprobar contenido HTTP
         run: |
+          kubectl get pods,svc,endpointslices -n mini-nortelog
+
           kubectl run cliente-ci \
             -n mini-nortelog \
             --image=busybox:1.37.0 \
             --restart=Never \
             --rm -i \
-            -- wget -qO- http://web > respuesta.html
-
-          grep -F "Soluciones de transporte y logística" respuesta.html
+            --command -- sh -c '
+              for i in $(seq 1 10); do
+                wget -O /tmp/respuesta.html http://web &&
+                cat /tmp/respuesta.html &&
+                grep -F "Soluciones de transporte y logística" /tmp/respuesta.html &&
+                exit 0
+                sleep 3
+              done
+              exit 1
+            '
 
       - name: Eliminar cluster
         if: always()
