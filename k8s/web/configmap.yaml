@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+
+metadata:
+  name: web-config
+  namespace: mini-nortelog
+  labels:
+    app: web
+    part-of: mini-nortelog
+
+data:
+  index.html: |
+    <!DOCTYPE html>
+    <html lang="es">
+      <head>
+        <meta charset="UTF-8">
+        <title>NorteLog</title>
+      </head>
+      <body>
+        <h1>NorteLog</h1>
+        <h2>Soluciones de transporte y logística</h2>
+        <p>Infraestructura desplegada en Kubernetes.</p>
+        <p>Autor: Mario García González</p>
+        <p>Fecha: 07/12/2026</p>
+      </body>
+    </html>
