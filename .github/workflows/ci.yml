@@ -84,6 +84,32 @@ jobs:
               exit 1
             '
 
+      - name: Desplegar servicio de envios
+        run: |
+          kubectl apply -f k8s/envios/
+
+      - name: Comprobar disponibilidad de envios
+        run: |
+          kubectl rollout status deployment/envios -n mini-nortelog --timeout=180s
+          kubectl get pods,svc,hpa -n mini-nortelog
+
+      - name: Validar servicio HTTP de envios
+        run: |
+          kubectl run cliente-envios-ci \
+            -n mini-nortelog \
+            --image=busybox:1.37.0 \
+            --restart=Never \
+            --rm -i \
+            --command -- sh -c '
+              for i in $(seq 1 10); do
+                wget -O /tmp/respuesta http://envios &&
+                grep -F "Hostname: envios-" /tmp/respuesta &&
+                exit 0
+                sleep 3
+              done
+              exit 1
+            '
+
       - name: Eliminar cluster
         if: always()
         run: k3d cluster delete mini-nortelog
