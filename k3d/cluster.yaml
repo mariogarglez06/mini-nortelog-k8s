@@ -9,3 +9,9 @@ ports:
   - port: "8080:80"
     nodeFilters:
       - loadbalancer
+options:
+  k3s:
+    extraArgs:
+      - arg: "--node-taint=dedicated=control-plane:NoSchedule"
+        nodeFilters:
+          - server:0

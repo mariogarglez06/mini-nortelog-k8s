@@ -29,6 +29,14 @@ jobs:
       - name: Crear cluster
         run: k3d cluster create --config k3d/cluster.yaml
 
+      - name: Validar Taint del Control Plane
+        run: |
+          kubectl get nodes -o custom-columns='NAME:.metadata.name,TAINTS:.spec.taints'
+
+          kubectl get node k3d-mini-nortelog-server-0 \
+            -o jsonpath='{range .spec.taints[*]}{.key}={.value}:{.effect}{"\n"}{end}' \
+            | grep -Fx 'dedicated=control-plane:NoSchedule'
+
       - name: Comprobar nodos
         run: |
           kubectl wait --for=condition=Ready nodes --all --timeout=180s
