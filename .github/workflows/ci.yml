@@ -110,6 +110,38 @@ jobs:
               exit 1
             '
 
+      - name: Crear Secret de PostgreSQL
+        run: |
+          kubectl create secret generic postgres-secret \
+            --from-env-file=.env.example \
+            -n mini-nortelog
+
+      - name: Desplegar PostgreSQL y Adminer
+        run: |
+          kubectl apply -f k8s/postgres/
+          kubectl apply -f k8s/adminer/
+
+      - name: Comprobar disponibilidad
+        run: |
+          kubectl rollout status deployment/postgres -n mini-nortelog --timeout=180s
+          kubectl rollout status deployment/adminer -n mini-nortelog --timeout=180s
+          kubectl get pvc -n mini-nortelog
+
+      - name: Validar conexion a PostgreSQL
+        run: |
+          kubectl exec -n mini-nortelog deployment/postgres -- \
+            sh -ec '
+              for i in $(seq 1 30); do
+                PGPASSWORD="$POSTGRES_PASSWORD" psql \
+                  -h postgres \
+                  -U "$POSTGRES_USER" \
+                  -d "$POSTGRES_DB" \
+                  -c "SELECT 1;" && exit 0
+                sleep 2
+              done
+              exit 1
+            '
+
       - name: Eliminar cluster
         if: always()
         run: k3d cluster delete mini-nortelog
