@@ -142,6 +142,25 @@ jobs:
               exit 1
             '
 
+      - name: Configurar Ingress
+        run: |
+          kubectl apply -f k8s/ingress/ingress.yaml
+          kubectl get ingress -n mini-nortelog
+
+      - name: Validar acceso externo mediante Traefik
+        run: |
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 3 \
+            -H "Host: web.nortelog.localhost" \
+            http://localhost:8080 | grep -F "NorteLog"
+
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 3 \
+            -H "Host: envios.nortelog.localhost" \
+            http://localhost:8080 | grep -F "Hostname: envios-"
+
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 3 \
+            -H "Host: adminer.nortelog.localhost" \
+            http://localhost:8080 | grep -i "Adminer"
+
       - name: Eliminar cluster
         if: always()
         run: k3d cluster delete mini-nortelog
