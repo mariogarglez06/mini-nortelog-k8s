@@ -6,7 +6,48 @@ permissions:
   contents: read
 
 jobs:
-  validar-cluster:
+  validar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Instalar yamllint
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y yamllint
+
+      - name: Validar sintaxis YAML
+        run: |
+          yamllint k8s/ k3d/ .github/workflows/
+
+      - name: Instalar kubectl
+        run: |
+          curl -fsSL https://dl.k8s.io/release/v1.35.11/bin/linux/amd64/kubectl -o /tmp/kubectl
+          sudo install -m 755 /tmp/kubectl /usr/local/bin/kubectl
+
+      - name: Validar manifiestos con Kubeconform
+        run: |
+          kubectl kustomize k8s/ > /tmp/manifests.yaml
+
+          docker run --rm -i \
+            ghcr.io/yannh/kubeconform:v0.7.0 \
+            -strict -summary < /tmp/manifests.yaml
+
+      - name: Detectar credenciales con Gitleaks
+        run: |
+          docker run --rm \
+            -v "$PWD:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.24.2 \
+            git /repo --redact --no-banner
+
+  desplegar:
+    needs: validar
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
@@ -27,105 +68,32 @@ jobs:
           sudo install -m 755 /tmp/kubectl /usr/local/bin/kubectl
 
       - name: Crear cluster
-        run: k3d cluster create --config k3d/cluster.yaml
+        run: make cluster
 
       - name: Validar Taint del Control Plane
         run: |
-          kubectl get nodes -o custom-columns='NAME:.metadata.name,TAINTS:.spec.taints'
-
           kubectl get node k3d-mini-nortelog-server-0 \
             -o jsonpath='{range .spec.taints[*]}{.key}={.value}:{.effect}{"\n"}{end}' \
             | grep -Fx 'dedicated=control-plane:NoSchedule'
-
-      - name: Comprobar nodos
-        run: |
-          kubectl wait --for=condition=Ready nodes --all --timeout=180s
-          kubectl get nodes -o wide
-
-      - name: Crear namespace
-        run: kubectl apply -f k8s/namespace.yaml
-
-      - name: Comprobar namespace
-        run: kubectl get namespace mini-nortelog
 
       - name: Comprobar Traefik
         run: |
           kubectl wait --for=create deployment/traefik -n kube-system --timeout=180s
           kubectl rollout status deployment/traefik -n kube-system --timeout=180s
 
-      - name: Desplegar web corporativa
-        run: |
-          kubectl apply -f k8s/web/configmap.yaml
-          kubectl apply -f k8s/web/deployment.yaml
-          kubectl apply -f k8s/web/service.yaml
+      - name: Preparar variables de entorno
+        run: cp .env.example .env
 
-      - name: Comprobar disponibilidad de Nginx
-        run: |
-          kubectl rollout status deployment/web -n mini-nortelog --timeout=180s
-          kubectl get pods -n mini-nortelog -o wide
+      - name: Crear Secret
+        run: make secret
 
-      - name: Comprobar contenido HTTP
-        run: |
-          kubectl get pods,svc,endpointslices -n mini-nortelog
+      - name: Desplegar infraestructura
+        run: make deploy
 
-          kubectl run cliente-ci \
-            -n mini-nortelog \
-            --image=busybox:1.37.0 \
-            --restart=Never \
-            --rm -i \
-            --command -- sh -c '
-              for i in $(seq 1 10); do
-                wget -O /tmp/respuesta.html http://web &&
-                cat /tmp/respuesta.html &&
-                grep -F "Soluciones de transporte y logística" /tmp/respuesta.html &&
-                exit 0
-                sleep 3
-              done
-              exit 1
-            '
-
-      - name: Desplegar servicio de envios
+      - name: Comprobar recursos
         run: |
-          kubectl apply -f k8s/envios/
-
-      - name: Comprobar disponibilidad de envios
-        run: |
-          kubectl rollout status deployment/envios -n mini-nortelog --timeout=180s
-          kubectl get pods,svc,hpa -n mini-nortelog
-
-      - name: Validar servicio HTTP de envios
-        run: |
-          kubectl run cliente-envios-ci \
-            -n mini-nortelog \
-            --image=busybox:1.37.0 \
-            --restart=Never \
-            --rm -i \
-            --command -- sh -c '
-              for i in $(seq 1 10); do
-                wget -O /tmp/respuesta http://envios &&
-                grep -F "Hostname: envios-" /tmp/respuesta &&
-                exit 0
-                sleep 3
-              done
-              exit 1
-            '
-
-      - name: Crear Secret de PostgreSQL
-        run: |
-          kubectl create secret generic postgres-secret \
-            --from-env-file=.env.example \
-            -n mini-nortelog
-
-      - name: Desplegar PostgreSQL y Adminer
-        run: |
-          kubectl apply -f k8s/postgres/
-          kubectl apply -f k8s/adminer/
-
-      - name: Comprobar disponibilidad
-        run: |
-          kubectl rollout status deployment/postgres -n mini-nortelog --timeout=180s
-          kubectl rollout status deployment/adminer -n mini-nortelog --timeout=180s
-          kubectl get pvc -n mini-nortelog
+          kubectl get nodes -o wide
+          kubectl get pods,svc,hpa,pvc,ingress -n mini-nortelog
 
       - name: Validar conexion a PostgreSQL
         run: |
@@ -142,25 +110,14 @@ jobs:
               exit 1
             '
 
-      - name: Configurar Ingress
+      - name: Ejecutar pruebas HTTP
         run: |
-          kubectl apply -f k8s/ingress/ingress.yaml
-          kubectl get ingress -n mini-nortelog
-
-      - name: Validar acceso externo mediante Traefik
-        run: |
-          curl -fsS --retry 10 --retry-all-errors --retry-delay 3 \
-            -H "Host: web.nortelog.localhost" \
-            http://localhost:8080 | grep -F "NorteLog"
-
-          curl -fsS --retry 10 --retry-all-errors --retry-delay 3 \
-            -H "Host: envios.nortelog.localhost" \
-            http://localhost:8080 | grep -F "Hostname: envios-"
-
-          curl -fsS --retry 10 --retry-all-errors --retry-delay 3 \
-            -H "Host: adminer.nortelog.localhost" \
-            http://localhost:8080 | grep -i "Adminer"
+          for i in $(seq 1 10); do
+            make test && exit 0
+            sleep 3
+          done
+          exit 1
 
       - name: Eliminar cluster
         if: always()
-        run: k3d cluster delete mini-nortelog
+        run: make destroy
